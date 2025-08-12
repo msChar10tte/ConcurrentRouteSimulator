@@ -1,41 +1,53 @@
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Random;
+import java.util.*;
 
 public class Main {
     public static final Map<Integer, Integer> sizeToFreq = new HashMap<>();
+    private static final String LETTERS = "RLRFR";
+    private static final int ROUTE_LENGTH = 100;
+    private static final int THREADS_COUNT = 1000;
 
     public static void main(String[] args) throws InterruptedException {
-        List<Thread> threads = new ArrayList<>();
-        int routeCount = 1000;
+        Thread loggerThread = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    synchronized (sizeToFreq) {
+                        sizeToFreq.wait();
 
-        for (int i = 0; i < routeCount; i++) {
-            Thread thread = new Thread(() -> {
-                String route = generateRoute("RLRFR", 100);
-
-                int rCount = 0;
-                for (char c : route.toCharArray()) {
-                    if (c == 'R') {
-                        rCount++;
+                        Map.Entry<Integer, Integer> maxEntry = Collections.max(
+                                sizeToFreq.entrySet(),
+                                Map.Entry.comparingByValue()
+                        );
+                        System.out.println("Текущий лидер: " + maxEntry.getKey() +
+                                " (встретилось " + maxEntry.getValue() + " раз)");
                     }
+                } catch (InterruptedException e) {
+                    System.out.println("Поток логгера был прерван.");
+                    break;
                 }
+            }
+        });
+        loggerThread.start();
+
+        List<Thread> workerThreads = new ArrayList<>();
+        for (int i = 0; i < THREADS_COUNT; i++) {
+            Thread worker = new Thread(() -> {
+                String route = generateRoute(LETTERS, ROUTE_LENGTH);
+                int rCount = (int) route.chars().filter(c -> c == 'R').count();
 
                 synchronized (sizeToFreq) {
                     sizeToFreq.put(rCount, sizeToFreq.getOrDefault(rCount, 0) + 1);
+                    sizeToFreq.notify();
                 }
             });
-            threads.add(thread);
-            thread.start();
+            workerThreads.add(worker);
+            worker.start();
         }
 
-        for (Thread thread : threads) {
+        for (Thread thread : workerThreads) {
             thread.join();
         }
 
-        printStatistics();
+        loggerThread.interrupt();
     }
 
     public static String generateRoute(String letters, int length) {
@@ -45,25 +57,5 @@ public class Main {
             route.append(letters.charAt(random.nextInt(letters.length())));
         }
         return route.toString();
-    }
-
-    private static void printStatistics() {
-        if (sizeToFreq.isEmpty()) {
-            System.out.println("Статистика не была собрана.");
-            return;
-        }
-
-        Map.Entry<Integer, Integer> maxEntry = Collections.max(sizeToFreq.entrySet(), Map.Entry.comparingByValue());
-
-        System.out.println("Самое частое количество повторений " + maxEntry.getKey() +
-                " (встретилось " + maxEntry.getValue() + " раз)");
-
-        System.out.println("Другие размеры:");
-        sizeToFreq.entrySet().stream()
-                .filter(entry -> !entry.equals(maxEntry))
-                .sorted(Map.Entry.<Integer, Integer>comparingByValue().reversed())
-                .forEach(entry ->
-                        System.out.println("- " + entry.getKey() + " (" + entry.getValue() + " раз)")
-                );
     }
 }
